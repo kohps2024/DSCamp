@@ -1,0 +1,587 @@
+---
+title: "Times Series Assignment 3C - ETS, Holt- Winters, ARIMA"
+author: "Koh Pee Sim"
+date: "March 2023"
+---
+
+```{r}
+# v1.1 create nested loop for all valid models with alpha from 0.1 to 0.9
+#      find the highest p-value
+# Compute the range for 80% and 95% (different of upper and lower)
+
+# v1.2 create all possible ETS models and enhance nested loop so that when 
+#      invalid model occurs, print error and skip to next model.
+
+# Please install the following packages for this workbook
+
+# install.packages('forecast')
+# install.packages('TTR')
+# install.packages('fpp')
+library(dplyr)
+library(tidyverse)
+library(lubridate)
+```
+
+# Time Series and Decomposing into Component Parts
+
+```{r}
+# Read the csv file (groceries data set)
+# Task: Determine the range of years covered by this dataset
+groceries <- read.csv("data_input/groceries TS.csv")
+groceries$Month <-  as.Date(groceries$Month, format="%d/%m/%Y")
+range(groceries$Month)
+
+
+# Finding: The data set ranges from the 1/1/1992 to 1/12/2019 and contains 336 sales records.
+```
+
+```{r}
+# Create a time series object called "groceries_ts" for "Sales"
+
+# choose Frequency to be 12 because there are 12 data points per year.
+groceries_ts <- ts(data=groceries$Sales, 
+             start=1992, 
+             frequency=12)
+```
+
+```{r}
+# Plot the time series groceries_ts
+
+plot(groceries_ts)
+```
+
+  
+```{r}
+# Use the decompose() function on groceries_ts, and assign the result to "groceries_dc"
+
+groceries_dc <- decompose(groceries_ts)
+
+```
+
+
+```{r}
+# Using the $ symbol, print out the individual time series data for trend, seasonal, and residual.
+groceries_dc$trend
+groceries_dc$seasonal
+groceries_dc$random
+
+```
+
+```{r}
+# Plot the decomposed time series
+plot(groceries_dc)
+```
+
+# Forecasting using SMA
+
+## Smoothing using Simple Moving Average
+
+```{r}
+# Use the SMA function in the library(TTR) to smooth groceries_ts data set from earlier via the following steps
+# Step 1: Use SMA on groceries_ts. Set the argument such that the moving average takes 3 prior data points. Assign the result to groceries_ts3
+# Step 2: Repeat step 1, but take 5 prior data points instead. Assign the result to groceries_ts5
+# Plot groceries_ts, groceries_ts3, and groceries_ts5 in a single row using the par() function.
+library(TTR)
+groceries_ts3 <- SMA(groceries_ts, n=3)
+groceries_ts5 <- SMA(groceries_ts, n=5)
+par(mfrow = c(1,3))
+plot(groceries_ts)
+plot(groceries_ts3)
+plot(groceries_ts5)
+
+# Question: How does the value of n affect the amount of smoothing?
+# Answer: The larger the n value, the smoother the resulting curve.
+```
+
+## Forecasts using Simple Moving Average
+
+```{r}
+# Forecast the next 6 data points after the last data point on groceries_ts using Simple Moving Average using SMA with n = 5.
+# Step 1: Find the mean of the last 5 data points, and assign the result to "future1". This is the 1st forecasted data point and becomes the "new" last data point.
+# Step 2: Repeat step 1, but include future1 as the "new" last data point. Assign the result to future2.
+# Step 3: Repeat step 2, but include future2 as the "new" last data point. Assign the result to future3.
+# Step 4: Repeat step 3, but include future3 as the "new" last data point. Assign the result to future4.
+# Step 5: Repeat step 4, but include future4 as the "new" last data point. Assign the result to future5.
+# Step 6: Repeat step 5, but include future5 as the "new" last data point. Assign the result to future6.
+future1 <- mean(tail(groceries_ts, 5))
+future2 <- mean(tail(groceries_ts, 4), future1)
+future3 <- mean(tail(groceries_ts, 3), future1, future2)
+future4 <- mean(tail(groceries_ts, 2), future1, future2, future3)
+future5 <- mean(tail(groceries_ts, 1), future1, future2, future3, future4)
+future6 <- mean(tail(future1, future2, future3, future4, future5))
+
+future1
+future2
+future3
+future4
+future5
+future6
+
+```
+
+
+```{r}
+# Plot groceries$sales and overlay the forecast made from the previous chunk as a dotted line with colour "dodgerblue4".
+plot(groceries$Sales, type="l")
+lines(c(groceries_ts, future1, future2, future3, future4, future5, future6),
+      col="dodgerblue4", lty=2)
+
+
+# Question: How accurate do you think the forecasted points are?
+
+# Answer: They appear to be quite accurate as the blue line strays in line with the black line.
+```
+
+# Forecasting using ETS (Exponential Smoothing)
+
+```{r}
+# Use the ets function from library(forecast) to apply exponential smoothing on groceries_ts. 
+
+# Let system run for different model for alpha from 0.1 to 0.9 and select best p-value
+library(forecast)
+
+# Create an empty data frame to store the results
+results <- data.frame(Model = character(),
+                      Alpha = numeric(),
+                      Pvalue = numeric(),
+                      stringsAsFactors = FALSE)
+# Define vectors of possible values for the model parameters
+error <- c("A", "M", "N")
+trend <- c("A", "M", "N")
+seasonal <- c("A", "M", "N")
+
+# Create a grid of all possible combinations of the model parameters
+param_grid <- expand.grid(error = error, trend = trend, seasonal = seasonal)
+
+# Apply the paste function to each row of the grid to generate the model names
+models <- apply(param_grid, 1, paste, collapse = "")
+
+# Print the vector of model names
+print(models)
+# Define the models and alphas
+
+#models <- c("AAA", "AAN",  "ANA", "ANN", 
+#            "MAA", "MAN",  "MNA", "MNN",  "MMN")
+
+# Other models has "Forbidden model combination" error
+
+alphas <- seq(0.1, 0.9, by = 0.1)
+
+# Loop over the models and alphas
+for (i in seq_along(models)) {
+  
+    # Initialize flag variable
+    model_error <- FALSE
+
+  for (j in seq_along(alphas)) {
+     # Check if there was an error for the current model
+    if (!model_error) {
+      
+      # Fit the ETS model with the given alpha and model
+      tryCatch({
+   
+      fit <- ets(groceries_ts, model = models[i], alpha = alphas[j])
+       }, error = function(e) {
+         cat(paste("Error for model", models[i], ", alpha", alphas[j], ":", e$message, "\n"))
+          model_error <<- TRUE  # Set flag variable to TRUE
+       })
+      
+      # Check if there was an error in the previous step
+      if (!model_error) {
+        
+      # Make a forecast
+    forecast <- forecast(fit)
+    
+    # Compute the p-value of the Ljung-Box test on the residuals
+    pvalue <- Box.test(fit$residuals, lag = 10, type = "Ljung-Box")$p.value
+    
+    # Store the results in the data frame
+    results <- rbind(results, data.frame(Model = models[i],
+                                         Alpha = alphas[j],
+                                         Pvalue = pvalue,
+                                         stringsAsFactors = FALSE))
+      }
+    }
+  }
+}
+
+
+
+```
+
+
+```{r}
+# Sort the results(Pvalue) descending and find the top one
+
+results %>% arrange(desc(Pvalue)) %>%  head(1)
+
+#Finding: The best ETS model by Ljung-Box test is model = "MAN" with alpha = 0.8 and p-value = 0.615
+
+groceries_ets <- ets(groceries_ts, model="MAN", alpha=0.8)
+
+plot(groceries_ts)
+lines(groceries_ets$fitted, lty=2, col="dodgerblue4")
+
+```
+
+```{r}
+# Let's generate a forecast using our ets model with the forecast() function
+forecast(groceries_ets, h = 6) %>% 
+  autoplot()
+groceries_ets_fc <- forecast(groceries_ets, h = 6)
+groceries_ets_fc
+
+groceries_ets_fc_diff <- groceries_ets_fc$upper - groceries_ets_fc$lower
+groceries_ets_fc_diff
+
+# The forecast looks ok from our actual data trend. 
+
+
+```
+
+
+# Forecasting using Holt-Winters
+
+## Holtwinters Smoothing (No Trend, No Seasonaliy)
+
+```{r}
+# Run HoltWinters function where we presume no trend and no seasonality
+groceries_nhw <- HoltWinters(groceries_ts, beta=F, gamma=F)
+groceries_nhw
+
+# Finding: Alpha = 0.867. It means every subsequent point is close to the value of the previous point. 
+```
+
+
+```{r}
+# Plot the groceries_hw object and verify your answer from previous chunk.
+plot(groceries_nhw, main="groceries")
+```
+
+
+```{r}
+# Using the forecast function, show the data for the forecast and generate a plot of the 6 month forecast using the groceries_hw model
+groceries_nhwf <- forecast(groceries_nhw, h=6)
+groceries_nhwf
+plot(groceries_nhwf)
+# Comment: Flat forecast does not look ok.
+```
+
+
+
+```{r}
+# Generate the acf plot of the residuals, setting the maximum lag at 20.
+# Use na.action to tell the function that we should just omit the one NA value in our hwf
+acf(groceries_nhwf$residuals, lag.max=20, na.action=na.pass)
+
+# Comment: There are 4 of the 20 exceeds the 95% confidence interval, that is not acceptable(not ok)
+```
+
+
+```{r}
+# Generate the pacf plot of the residuals using the same arguments as the previous chunk.
+pacf(groceries_nhwf$residuals, lag.max=20, na.action=na.pass)
+
+# Comment: There are 4 of the 20 exceeds the 95% confidence interval, that is not acceptable(not ok).
+```
+
+
+```{r}
+# Do a Ljung-Box Test of the residuals and comment on the results
+Box.test(groceries_nhwf$residuals, lag=20, type="Ljung-Box")
+
+# Comment: The p-value is lesser than 0.05 and hence we can not accept the null hypothesis (and say that there is no autocorrelation between the residuals in our model (No good). 
+```
+
+
+```{r}
+# Generate a histogram of the residuals and comment on the results
+hist(groceries_nhwf$residuals, breaks=20, xlim=c(-1000,1000))
+abline(v=mean(groceries_nhwf$residuals, na.rm=T), col="goldenrod3", lwd=2)
+
+# Comment: The histogram shows the residuals are normally distributed with a mean close to zero. (Good)
+```
+
+```{r}
+# Plot the residuals and comment on the results
+plot(groceries_nhwf$residuals, type="p", pch=19, cex=0.5)
+abline(h=0, col="red", lwd=3)
+# Comment: The variance are generally constant. (Good)
+```
+
+## Holtwinters Smoothing (Has Trend, No Seasonaliy)
+
+```{r}
+# Generate a Holt-Winters model that takes into account the trend, but no seasonality.
+groceries_holt <- HoltWinters(groceries_ts, gamma=F)
+groceries_holt
+```
+
+
+```{r}
+# Carry out the remaining steps of the 7 step process flowchart for creating forecast 
+
+# Step 2: Plot Model
+plot(groceries_holt)
+```
+
+
+```{r}
+# Step 3: Forecast Model
+groceries_holtf <- forecast(groceries_holt, h=6)
+groceries_holtf
+groceries_holtf_diff <- groceries_holtf$upper - groceries_holtf$lower
+groceries_holtf_diff
+plot(groceries_holtf)
+```
+
+
+```{r}
+# Step 4: ACF and PACF
+# Note: Remove the first two residuals values as they are NA (no residuals)
+resids <- groceries_holtf$residuals[3:43]
+acf(resids, lag.max=20)
+pacf(resids, lag.max=20)
+# Comment: Both within 95% interval (good)
+```
+
+
+```{r}
+# Step 5: Ljung Box Test
+Box.test(resids, lag=20, type="Ljung-Box")
+
+# Comment: The p-value is greater than 0.05 and hence we accept the null hypothesis and say that there is no autocorrelation between the residuals in our model. (Good)
+```
+
+
+```{r}
+# Step 6: Histogram
+hist(resids, breaks=20, xlim=c(-1000,1000))
+abline(v=mean(resids, na.rm=T), col="goldenrod3", lwd=2)
+# Comment: The histogram shows the residuals are normally distributed with a mean close to zero. (Good)
+```
+
+
+```{r}
+# Step 7: Plot residuals
+plot(resids, cex=0.5, pch=19)
+abline(h=0, col="red", lwd=3)
+# Comment: The variance are generally constant. (Good)
+```
+
+## HoltWinters Smoothing (Has Trend, Has Seasonality)
+
+```{r}
+# Follow the 7 steps process for a HoltWinters model  of groceries_ts where trend and seasonality are also taken into account.
+
+# Step 1: Create Model
+groceries_hw <- HoltWinters(groceries_ts)
+groceries_hw
+```
+
+
+```{r}
+# Step 2: Plot model
+plot(groceries_hw)
+```
+
+
+```{r}
+# Step 3: Forecast
+groceries_hwf <- forecast(groceries_hw, h=6)
+groceries_hwf
+
+plot(groceries_hwf)
+```
+
+
+```{r}
+# Step 4: ACF and PACF
+resids2 <- groceries_hwf$residuals[!is.na(groceries_hwf$residuals)]
+acf(resids2, lag.max=20)
+pacf(resids2, lag.max=20)
+# Comment: Only 1 exceeds the 95% confidence interval, that is acceptable(ok).
+
+```
+
+```{r}
+# Step 5: Ljung-Box Test
+Box.test(resids2, lag=20, type="Ljung-Box")
+# Comment: The p-value is greater than 0.05 and hence we accept the null hypothesis and say that there is no autocorrelation between the residuals in our model. (Good)
+
+```
+
+
+```{r}
+# Step 6: Histogram
+hist(resids2, breaks=20, xlim=c(-1000, 1000))
+abline(v=mean(resids2), lwd=2, col="green")
+# Comment: The histogram shows the residuals are normally distributed with a mean of zero. (Good)
+```
+
+
+```{r}
+# Step 7: Plot residuals
+
+plot(resids2, pch=19, cex=0.5)
+abline(h=0, col="dodgerblue4")
+# Comment: The variance are generally constant. (Good)
+
+# Comment: Holt-Winters model that takes into account the trend, but no seasonality is a better model based on Ljung-Box Test p-value.
+```
+
+
+# ARIMA Models: Basics
+
+```{r}
+
+groceries_seasondif <- diff(groceries_ts, lag=12)
+groceries_doub <- diff(groceries_seasondif, lag=1)
+
+# Compare the plots of groceries_ts, groceries_log, groceries_seasondif, and groceries_doub. Comment on your observations.
+
+par(mfrow = c(2,2))
+plot(groceries_ts)
+plot(groceries_seasondif)
+plot(groceries_doub)
+
+# Comment: groceries_doub seem more stationary.
+
+```
+
+
+```{r}
+library(tseries)
+# Run the Augmented Dickey-Fuller Test (ADF) on the original time series groceries_ts
+
+adf.test(groceries_ts)
+adf.test(groceries_seasondif)
+adf.test(groceries_doub)
+
+# Finding: According to ADF test for groceries_ts with p-value > 0.05, groceries_ts is not stationary.
+# According to ADF test for groceries_seasondif with p-value < 0.05, groceries_seasondif is stationary.
+# According to ADF test for groceries_doub with p-value < 0.05, groceries_doub is stationary.
+
+# Try k = 12 to cover one year circle.
+adf.test(groceries_ts, k = 12)
+adf.test(groceries_seasondif, k = 12)
+adf.test(groceries_doub, k = 12)
+
+# Comment: The result does not seem to improve the p-value. However groceries_doub seem like a better choice.
+
+```
+
+## ARIMA Models: Forecasting with auto.arima (Non seasonal)
+
+
+```{r}
+# Use the auto.arima function on the groceries_ts, and set the argument to ignore seasonality.
+groceries.arima_ns <- auto.arima(groceries_ts, seasonal=F)
+groceries.arima_ns
+
+# Question: What are the values of p, d, and q as automatically determined by auto.arima?
+
+# Answer: p = 0, d = 1, q = 1.
+
+```
+
+ 
+```{r}
+# Plot the forecast for 6 future data points. 
+# Adjust the "include" argument and experiment with what it does.
+plot(forecast(groceries.arima_ns, h=6), include = 100)
+groceries.arima_ns_fc <- forecast(groceries.arima_ns, h=6)
+groceries.arima_ns_fc
+
+groceries.arima_ns_fc_diff <- groceries.arima_ns_fc$upper - groceries.arima_ns_fc$lower
+groceries.arima_ns_fc_diff
+
+```
+
+
+```{r}
+# Run the ACF and PACF functions on the residuals 
+acf(groceries.arima_ns$residuals)
+pacf(groceries.arima_ns$residuals)
+
+# Comment: There are up to 3 data points to exceed 95% confidence interval. We might want to consider adjusting our model.
+
+```
+  
+## ARIMA Models: Forecasting with auto.arima (Seasonal)
+
+```{r}
+# Use tsdisplay function to plot the time series as well as show the ACF and PACF of the time series.
+
+tsdisplay(groceries_ts)
+
+# Comment: It is NOT stationary.
+```
+
+
+```{r}
+# Use tsdisplay again after differencing the time series by month 
+tsdisplay(diff(groceries_ts, 12)) 
+
+# Comment: It is still decreasing slowly. Still not stationary.
+```
+
+
+```{r}
+# Do one more differencing, this time subtracting one quarter from its previous quarter.
+tsdisplay(diff(diff(groceries_ts,12),1))
+
+# Comment: The ACF plot drops quickly and is now stationary.
+
+```
+
+
+```{r}
+# Use auto.arima with seasonality on groceries_ts 
+# NOTE: Make sure we use arima models on the original time series. Do NOT use arima on the differenced time series. 
+
+groceries.arima <- auto.arima(groceries_ts)
+groceries.arima
+```
+
+
+```{r}
+# Plot the forecast and check the ACF and PACF of the residuals
+plot(forecast(groceries.arima, h = 6))
+groceries.arima_fc <- forecast(groceries.arima, h=6)
+groceries.arima_fc
+
+groceries.arima_fc_diff <- groceries.arima_fc$upper - groceries.arima_fc$lower
+groceries.arima_fc_diff
+
+acf(groceries.arima$residuals)
+pacf(groceries.arima$residuals)
+
+# Comment: The result is better only two points exceed blue interval lines.
+
+# Comment: Comparing Seasonal and non Seasonal forecast, Seasonal forecast has narrow range of 80% and 95% and better ACF plot on residuals.
+
+```
+
+## Summary
+
+```{r}
+# Forecast by different methods results.
+
+#    Month        SMA           ETS(MAN)       Holt- Winters    ARIMA(Seasonal)
+#                                        (Trend but no seasonality)
+#    Jan 2020    58538.8       59274.32        59333.36         59547.05
+#    Feb 2020    58514         59365.16        59476.56         59608.16          
+#    Mar 2020    58729         59455.99        59619.75         59545.28
+#    Apr 2020    59010         59546.83        59762.95         59684.79
+#    May 2020    59291         59637.67        59906.15         59839.09
+#    Jun 2020    58538.8       59728.51        60049.35         59890.18
+
+# Note among the models ARIMA provides a better forecast in term of the narrowest range of 80% and 95% forecast range.
+
+```
+
+
+
+    
+    

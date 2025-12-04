@@ -1,0 +1,578 @@
+---
+title: "Capstone Assignment Turnover Balance"
+author: "Koh Pee Sim"
+date: "Apr 2023"
+output: 
+  html_document:
+    toc: true
+    toc_depth: 2
+    toc_float: 
+        collapsed: false
+    number_sections: false
+    theme: default
+    highlight: default
+---
+
+This is a capstone project to practice the data wrangling, data visualization, machine learning algorithms that we have learnt.
+
+# About the Data set
+
+This dataset is a human resource data that shows historical data of employee characteristics who will resign or not. It contains the following information:
+
+-	satisfaction_level: the level of employee satisfaction working in a company 
+-	last_evaluation: employee satisfaction level at the last evaluation
+-	number_project: the number of projects the employee has received
+-	average_monthly_hours: average hours worked per month
+-	time_spend_company: length of time in the company (years)
+-	work_accident: presence or absence of work accident, 0 = none, 1 = there
+-	promotion_last_5years: ever got a promotion in the last 5 years, 0 = no, 1 = yes
+-	division: name of department or division
+-	salary: income level, divided into low, medium and high
+-	left: employee history data resigned, 0 = no, 1 = yes
+
+
+# Task 1 : Data Wrangling & Data Visualization
+
+This data set has been  used to identify the resignation of staff
+
+We will use this data set to predict if a staff is going to resign.
+
+## Step 1: Import and inspect data set
++ Read the turnover_balance dataset.
++ Inspect the structure and summary of the data set.
+```{r}
+# Import your candy data set.
+library(dplyr)
+turnover <- read.csv("turnover_balance.csv")
+
+str(turnover)
+summary(turnover)
+
+```
+
+## Step 2: Data Wrangling
+```{r}
+
+# Check for null value for all column
+for (col in colnames(turnover)) {
+  code <- paste0("any(is.na(", paste0("'", col, "'"), "))")
+  result <- eval(parse(text = code))
+  print(paste0(col, ": ", result))
+}
+
+```
+
+> Finding: No column has null value
+
+```{r}
+
+# check for duplicate rows
+duplicated_rows <- turnover[duplicated(turnover), ]
+dup_rows <- turnover[duplicated(turnover)|duplicated(turnover, fromlast=TRUE), ]
+dup_rows %>% count()
+
+```
+
+
+> Finding there are 1732 rows are duplicate.
+
+```{r}
+# check for factor column
+
+identify_factor_cols <- function(df) {
+  factor_cols <- character()
+  for (col in names(df)) {
+    if (nlevels(factor(df[[col]])) < 11) {
+      factor_cols <- c(factor_cols, col)
+    }
+  }
+  factor_cols
+}
+# put in your table name "turnover"
+factor_cols <- identify_factor_cols(turnover)
+
+# Print the names of the factor columns
+cat("Factor columns:", paste(factor_cols, collapse = ", "))
+
+```
+```{r}
+# create new column satisfaction_level1 & last_evaluation1 which value range from 1 to 9.
+turnover <-turnover %>% 
+  mutate(satisfaction_level1 = floor((satisfaction_level-0.01)/0.1)+1,
+         last_evaluation1 = floor((last_evaluation-0.01)/0.1)+1)
+
+categorical_var <- c( "satisfaction_level1", "last_evaluation1", "number_project",
+                     "time_spend_company", "Work_accident",
+                     "promotion_last_5years", "division",
+                     "salary", "left")
+
+# Remove duplicate rows
+turnover <-  distinct(turnover)
+
+# Convert factor variable
+turnover <-  turnover %>% mutate_at(categorical_var, factor)
+turnover$salary<-factor(turnover$salary,
+            levels = c("low", "medium", "high")) 
+
+summary(turnover)
+
+```
+
+## Step 3: Data Visualization
+```{r}
+# See Shiny web Application dashboard
+```
+> Finding from Shiny graphs:
+
+> 1) Point Chart
+
+
+>     Select  : 'Resign','Satisfaction', 'Evaluation', 'Resignation'
+>     Finding : The resign staff has three clusters. They are either not satisfy or they are satisfy with improvement or without improvement also leaving
+
+>     Select  : 'Current', 'Satisfaction','No of Project','Resignation'
+>     Finding : The more project staff work on the less satisfaction they are with company
+
+
+> 2) Histogram Chart
+
+>     Select  : 'Current', 'Division','No of Project','Satisfaction'
+>     Finding : The no of support and sales staff is more satisfaction than other department
+
+>     Select  : 'Resign','Satisfaction', 'Division', 'Evaluation'
+>     Finding : The resign staff has three clusters. They are either not satisfy or they are satisfy with improvement or without improvement also leaving
+
+
+> 3) Boxplot Chart
+
+>     Select  : 'Current','Evaluation', 'Division'
+>     Finding : The medium evaluation for each department is about the same but the Support department tend to be higher
+
+>     Select  : 'Current','No of Project', 'Division'
+>     Finding : The HR department has the lowest medium no of project
+
+
+> 4) Pie Chart
+
+>     Select  : 'Both','Division', 'Resign'
+>     Finding : The Sales department has the highest percentage of staff also highest turnover
+
+>     Select  : 'Both','Income', 'Resign'
+>     Finding : The Low income has the higher turnover
+
+# Task 2 : Machine Learning
+
+## Step 4: Inspect Correlation
+
+```{r}
+# Create new columns for division and salary to be a numeric field.
+turnover <- read.csv("turnover_balance.csv")
+# Remove duplicate rows
+turnover <-  distinct(turnover)
+
+turnover$salary_n <- ifelse(turnover$salary == "low", 1,
+                         ifelse(turnover$salary == "medium", 2,
+                             ifelse(turnover$salary == "high", 3, NA)))
+turnover$division_n <- ifelse(turnover$division == "sales", 1,
+                       ifelse(turnover$division == "product_mng", 2,
+                       ifelse(turnover$division == "support", 3,
+                       ifelse(turnover$division == "technical", 4,
+                       ifelse(turnover$division == "hr", 5,
+                       ifelse(turnover$division == "marketing", 6,
+                       ifelse(turnover$division == "IT", 7,
+                       ifelse(turnover$division == "RandD", 8,
+                       ifelse(turnover$division == "accounting", 9,
+                       ifelse(turnover$division == "management", 10,
+                              NA))))))))))
+
+summary(turnover)
+# Remove the columns that are not going to be used for the modeling.
+turnover_n <- turnover %>% 
+  select (-division,-salary)
+
+library(corrplot)
+summary(turnover_n)
+
+
+cor(turnover_n)
+library(ggcorrplot)
+ggcorrplot(cor(turnover_n), hc.order = TRUE, outline.color = "white", type = "lower", lab = TRUE)
+```
+
+> No scaling is suggested as most features are between 0 to 1 or less than 10. The only feature average_montly_hours has three digits but its correlation with left is low.
+
+## Step 5: Split train and test sets 
+
+
+```{r}
+```
+
+
+```{r}
+# Code your split of train and test sets here.
+set.seed(123)
+turnover_n %>% group_by(left) %>% count()
+# There are 3419 '0' and 1991 '1'
+# Do a Stratified Sample of 1500 each for left
+
+turnover_strata <- turnover_n %>%
+  group_by(left) %>%
+  slice_sample(n = 1500, replace = FALSE) %>%
+  ungroup()
+
+turnover_strata %>% group_by(left) %>% count()
+# Now turnover_strata has 1500 of '0' and 1500 of '1'
+
+
+index <- sample(1:nrow(turnover_strata), nrow(turnover_strata)*0.8, replace = FALSE)
+
+turnover_train <- turnover_strata[index,]
+turnover_test <- turnover_strata[-index,]
+
+```
+
+## Step 6: Fit a Logistic Regression Model to Train Set
+
+### Automation of glm()
+
+```{r}
+# Load the necessary libraries
+library(dplyr)
+library(randomForest)
+
+
+# Identify the target variable column
+target_column <- "left"
+
+# Use the randomForest package to rank the features by importance
+random_forest_model <- randomForest(left ~ ., data = turnover_train, importance = TRUE, ntree = 500)
+feature_importance <- importance(random_forest_model)
+
+# Sort the features by importance
+
+sorted_features <- rownames(feature_importance[order(feature_importance[, "IncNodePurity"], decreasing = TRUE), ])
+
+  current_features <- sorted_features[1:4]
+  formula_string <- paste(target_column, "~",
+                paste(current_features, collapse = "+"))
+  
+# Create an empty list to store the models
+model_summary <- data.frame(Formula ="", AIC=0)
+
+# Loop through the features, fitting a model for each one
+for (i in seq_along(sorted_features)) {
+  current_features <- sorted_features[1:i]
+  formula_string <- paste(target_column, "~", paste(current_features, collapse = "+"))
+
+   current_model <- glm(formula_string, data = numeric_data)
+   model_summary <- rbind(model_summary,c(formula_string, round(AIC(current_model),1)))
+}
+
+# Find the model with the lowest AIC
+model_summary %>% filter (AIC !=0) %>% 
+  arrange(desc(AIC)) %>%  tail(1)
+
+```
+
+
+```{r}
+
+model_all <- glm(left ~., data = turnover_train, family="binomial")
+summary(model_all)
+
+model_summary <- data.frame(Var="All", AIC=round(AIC(model_all),1),
+                            Residual_deviance=round(deviance(model_all),1))
+
+```
+
+## Step 7: Perform Feature Selection
+Use importance() function to decide which feature to select
+
+```{r}
+# Experiment removing features and rerun your model.
+
+library(randomForest)
+fit_rf <- randomForest(left~., data = turnover_train)
+importance(fit_rf)
+
+
+```
+> Finding: satisfaction_level, time_spend_company, number_project,  average_montly_hours, last_evaluation is more important features
+
+```{r}
+model_5var <- glm(left~satisfaction_level+ time_spend_company +
+                    number_project + average_montly_hours + last_evaluation, 
+                   data = turnover_train, family="binomial")
+
+summary(model_5var)
+model_summary <- rbind(model_summary,c("Var 5", round(AIC(model_5var),1),
+                                       round(deviance(model_5var),1)))
+
+```
+```{r}
+
+model_4var <- glm(left~satisfaction_level+ time_spend_company +
+                    number_project + average_montly_hours , 
+                   data = turnover_train, family="binomial")
+
+summary(model_4var)
+model_summary <- rbind(model_summary,c("Var 4", round(AIC(model_4var),1),
+                                                      round(deviance(model_4var),1)))
+
+```
+
+
+```{r}
+model_3var <- glm(left~satisfaction_level+ time_spend_company +
+                    number_project, 
+                   data = turnover_train, family="binomial")
+
+summary(model_3var)
+model_summary <- rbind(model_summary,c("Var 3", round(AIC(model_3var),1),
+                                       round(deviance(model_3var),1)))
+
+```
+
+```{r}
+model_2var <- glm(left~satisfaction_level+ time_spend_company , 
+                   data = turnover_train, family="binomial")
+
+summary(model_2var)
+model_summary <- rbind(model_summary,c("Var 2", round(AIC(model_2var),1),
+                                       round(deviance(model_2var),1)))
+
+```
+
+```{r}
+anova(model_all,model_5var, model_4var,model_3var,model_2var)
+
+anova(model_all)
+model_summary
+```
+
+> Finding: model_all is the best GLM (Based on the lowest AIC and Residual deviance)
+
+## Step 8: Predict with Test Data
+```{r}
+
+
+#Code your prediction on the test data here.
+turnover_test$left_pred <- predict(model_all, turnover_test, type = "response")
+
+model_glm_pred <- as.numeric(turnover_test$left_pred >= 0.5)
+
+```
+
+## Step 9: Evaluate with Test Data 
+```{r}
+#Run a Confusion Matrix
+PredActualTable_all <- table("Predicted"=model_glm_pred,
+                              "Actual"=turnover_test$left)
+
+library(caret)
+confusionMatrix(PredActualTable_all, positive = "1")
+
+```
+> Finding the logistics regression model accuracy is only 76.33%
+
+
+Perform a kNN (K-Nearest Neighbour) model on the same turnover data set and compare this new model with the logistic regression model.
+
+## Step 10: Fit a kNN model to Train Set
+Fit a kNN model using some parameters.
+```{r}
+# Code your kNN model to the train set here. 
+library(corrplot)
+
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+turnover_test <- turnover_test[,1:10]
+library(class)
+
+model_knn <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =9 ) 
+
+```
+
+
+## Step 11: Evaluate the kNN Model
+```{r}
+# Code your confusion matrix here.
+library(caret)
+confusionMatrix(table("Prediction" = model_knn, "Actual"= test_label))
+
+```
+
+> Finding : Accuracy : 91.17
+
+> Knn model is better which has much better accuracy
+
+## Step 12: Perform Cross Validation for the kNN Model
+
+```{r}
+# Do a cross validation for kNN  
+library(caret)
+cvknn <- train(left ~ ., turnover_train,
+               method = "knn",           #training model - knn
+               trControl = trainControl(
+                 method = "cv",          #cross validation train control
+                 number = 10,            #no. of folds
+
+                 verboseIter = TRUE))    #logical for printing the training 
+summary(cvknn)
+cvknn
+
+```
+> Finding : The best value used for the model was k = 5.
+
+
+```{r}
+model_knn <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+              
+confusionMatrix(table("Prediction" = model_knn, "Actual"= test_label))
+```
+
+
+> Finding : Accuracy is 91.33 now
+
+> When use k=5 in Knn model, the accuracy improve.
+
+# Task 3 : Forecast with Selected Machine Learning Model
+
+## Forecast 1: Potential Resign from New Staff
+```{r}
+
+turnover_new <-data.frame(cbind(satisfaction_level= c(0.7,0.1),
+                                last_evaluation=c(0.7,0.3),
+                                number_project=c(2,5),
+                                average_montly_hours=c(40,260),
+                                time_spend_company=c(1,5),
+                                Work_accident=c(0,1),
+                                promotion_last_5years=c(0,0),
+                                left=c(0,0),
+                                salary_n=c(1,1),
+                                division_n=c(3,3)))
+  
+turnover_test <- turnover_new
+turnover_train <- turnover_strata
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+
+# use k = 5 as suggested by cross validation for kNN
+model_knn_n <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+
+summary(model_knn_n)
+
+```
+> Finding: There is one likely to resign from these new staff.
+
+## Forecast 2 : Potential Resign from some Existing Staff
+
+### Not promoted last five years and low satisfaction
+
+```{r}
+
+# use the stratified sample dataset as train.
+
+turnover_n <- turnover_n[,1:10]
+turnover_exist <- turnover_n %>%
+filter (left==0, promotion_last_5years==0, 
+        satisfaction_level <=0.4, last_evaluation <=0.55)
+
+turnover_test <- turnover_exist
+turnover_train <- turnover_strata
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+
+model_knn_f1 <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+
+summary(model_knn_f1)
+
+```
+> Finding: There are 25 likely to resign based on stratified sample.
+
+## Forecast 3 : Potential Resign from Current Staff whose not promoted last five years
+
+
+### All Current Staff whose not promoted last five years and years of service is more than 5
+
+```{r}
+# use the stratified sample dataset as train. Forecast all current staff whose not promoted last five years and years of service is more than 5
+
+turnover_test <- turnover_n %>%
+                filter (left==0, promotion_last_5years==0,time_spend_company > 5)
+turnover_train <- turnover_strata
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+
+model_knn_f2 <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+
+summary(model_knn_f2)
+```
+
+> Finding: There are 88 likely to resign
+
+## Forecast 4 : Potential Resign from All Current Staff 
+
+### All Current Staff
+
+```{r}
+# use the stratified sample dataset as train. Forecast all current staff
+
+turnover_test <- turnover_n %>%
+                filter (left==0 )
+turnover_train <- turnover_strata
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+
+model_knn_f3 <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+
+summary(model_knn_f3)
+
+```
+> Finding: There are 340 likely to resign. So HR and relevance department head could think of way to prevent they resign. 
+
+
+## Forecast 5 : Potential rejoin in from All Resign Staff 
+
+### All Resign Staff
+
+```{r}
+# use the stratified sample dataset as train. Forecast all resign staff
+
+turnover_test <- turnover_n %>%
+                filter (left==1 )
+turnover_train <- turnover_strata
+train_label <- turnover_train$left
+test_label <- turnover_test$left
+
+model_knn_f4 <- knn(train = turnover_train, 
+              test = turnover_test, 
+              cl = train_label,
+              k =5 ) 
+
+summary(model_knn_f4)
+
+```
+> Finding: There are 109 likely to rejoin in. So HR and relevance department head could talk to the resign staff and see whether they want to come back.
+
+---Congratulations, you have completed Capstone Project---
+
+Knit to HTML and submit.
